@@ -1,0 +1,69 @@
+name: KitchenWiz CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  validate-frontend:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Use Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.x'
+        cache: 'npm'
+        
+    - name: Install Frontend Dependencies
+      run: npm ci
+      
+    - name: Type Check Frontend
+      run: npm run type-check
+
+  validate-backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Use Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.x'
+        cache: 'npm'
+        cache-dependency-path: ./backend/package-lock.json
+        
+    - name: Install Backend Dependencies
+      run: npm ci
+      
+    - name: Build Backend
+      run: npm run build
+
+  validate-db:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Check Schema File Exists
+      run: |
+        if [ -f "database/schema.sql" ]; then
+          echo "Schema file found."
+        else
+          echo "Schema file missing!"
+          exit 1
+        fi
+        
+    - name: Lint SQL Schema
+      # Uses a simple postgres container to try and load the schema to ensure it is valid SQL
+      run: |
+        docker run --name postgres-lint -e POSTGRES_PASSWORD=password -d postgres:alpine
+        sleep 5 # Wait for DB to start
+        docker cp database/schema.sql postgres-lint:/schema.sql
+        docker exec postgres-lint psql -U postgres -f /schema.sql
+        docker stop postgres-lint
